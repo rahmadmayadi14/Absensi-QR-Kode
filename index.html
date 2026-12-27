@@ -1,0 +1,684 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Absensi QR Multi-Sekolah</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode"></script>
+
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f6f3;color:#25352b;font-family:Arial,sans-serif}
+header{background:#145b3c;color:white;padding:17px 22px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+header h2{margin:0;font-size:19px}
+main{max-width:1100px;margin:auto;padding:20px}
+.card{background:white;border:1px solid #dce8df;border-radius:12px;padding:18px;margin-bottom:16px}
+.auth{max-width:440px;margin:45px auto}
+h2,h3{color:#145b3c}
+input,select{width:100%;padding:11px;border:1px solid #ccd9cf;border-radius:8px;margin:6px 0 12px;background:white}
+button{border:0;background:#176b45;color:white;padding:11px 15px;border-radius:8px;cursor:pointer;font-weight:bold}
+button.secondary{background:#e6eee8;color:#244a35}
+button.red{background:#b83c35}
+button:disabled{opacity:.5;cursor:not-allowed}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+nav{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:16px}
+nav button{background:#e4eee7;color:#24543a}
+nav button.active{background:#176b45;color:white}
+.page{display:none}.page.active{display:block}
+table{width:100%;border-collapse:collapse;min-width:500px}
+th,td{padding:10px;border-bottom:1px solid #e6ece7;text-align:left;font-size:14px}
+th{background:#edf4ef}
+.table-wrap{overflow-x:auto}
+.muted{color:#718078;font-size:13px}
+.message{padding:11px;background:#eef6ef;border-radius:8px;margin:10px 0;white-space:pre-wrap}
+.error{background:#fff0ef;color:#9b2922}
+.qrlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.qritem{background:white;border:1px solid #ddd;border-radius:10px;padding:12px;text-align:center}
+.qritem canvas,.qritem img{margin:auto}
+.hidden{display:none!important}
+#reader{max-width:450px;margin:10px auto}
+@media(max-width:600px){main{padding:12px}header{padding:14px}}
+</style>
+</head>
+
+<body>
+<header>
+ <div>
+  <h2>📚 ABSENSI QR MULTI-SEKOLAH</h2>
+  <small id="schoolHeader">Sistem Absensi Digital</small>
+ </div>
+ <div id="headerUser" class="muted" style="color:white"></div>
+</header>
+
+<main>
+
+<!-- LOGIN -->
+<section id="authScreen" class="auth card">
+ <h2>Login Aplikasi</h2>
+ <p class="muted">Masuk atau buat akun guru terlebih dahulu.</p>
+ <label>Email</label>
+ <input id="email" type="email" placeholder="Email guru">
+ <label>Password</label>
+ <input id="password" type="password" placeholder="Password">
+ <button onclick="login()" style="width:100%">Login</button>
+ <button class="secondary" onclick="register()" style="width:100%;margin-top:8px">Daftar Akun Guru</button>
+ <div id="authMessage" class="message hidden"></div>
+</section>
+
+<!-- PILIH / DAFTAR SEKOLAH -->
+<section id="schoolScreen" class="hidden">
+ <div class="card">
+  <h2>Daftarkan Sekolah Baru</h2>
+  <p class="muted">Untuk admin yang mendaftarkan sekolah pertama kali.</p>
+  <input id="newNpsn" placeholder="NPSN sekolah">
+  <input id="newSchoolName" placeholder="Nama lengkap sekolah">
+  <input id="newTeacherName" placeholder="Nama kepala sekolah / admin">
+  <input id="newInviteCode" placeholder="Buat kode undangan minimal 6 karakter">
+  <button onclick="createSchool()">Daftarkan Sekolah</button>
+ </div>
+
+ <div class="card">
+  <h2>Gabung ke Sekolah</h2>
+  <p class="muted">Guru yang sudah memiliki akun dapat bergabung menggunakan NPSN dan kode undangan dari admin sekolah.</p>
+  <input id="joinNpsn" placeholder="NPSN sekolah">
+  <input id="joinCode" placeholder="Kode undangan sekolah">
+  <input id="joinTeacherName" placeholder="Nama guru">
+  <button onclick="joinSchool()">Gabung Sekolah</button>
+ </div>
+
+ <div id="schoolMessage" class="message hidden"></div>
+ <button class="secondary" onclick="logout()">Keluar Akun</button>
+</section>
+
+<!-- APLIKASI -->
+<section id="appScreen" class="hidden">
+ <div class="card">
+  <h2 id="schoolName"></h2>
+  <p class="muted">NPSN: <b id="schoolNpsn"></b></p>
+  <p class="muted">Login sebagai: <b id="teacherName"></b> (<span id="teacherRole"></span>)</p>
+ </div>
+
+ <nav>
+  <button class="active" onclick="showPage('dashboard',this)">Dashboard</button>
+  <button onclick="showPage('students',this)">Data Siswa</button>
+  <button onclick="showPage('qr',this)">QR Siswa</button>
+  <button onclick="showPage('scan',this)">Scan Absensi</button>
+  <button onclick="showPage('report',this)">Rekap</button>
+  <button class="secondary" onclick="switchSchool()">Ganti Sekolah</button>
+  <button class="red" onclick="logout()">Keluar</button>
+ </nav>
+
+ <section id="dashboard" class="page active">
+  <div class="card">
+   <h3>Ringkasan Kehadiran</h3>
+   <input type="date" id="dashDate">
+   <button onclick="loadDashboard()">Tampilkan</button>
+   <div class="grid" style="margin-top:15px">
+    <div class="card"><small>Total Siswa</small><h2 id="dTotal">0</h2></div>
+    <div class="card"><small>Hadir</small><h2 id="dHadir">0</h2></div>
+    <div class="card"><small>Izin / Sakit</small><h2 id="dOther">0</h2></div>
+    <div class="card"><small>Belum Absen</small><h2 id="dBelum">0</h2></div>
+   </div>
+  </div>
+ </section>
+
+ <section id="students" class="page">
+  <div class="card">
+   <h3>Tambah Siswa</h3>
+   <input id="studentName" placeholder="Nama lengkap siswa">
+   <input id="studentNis" placeholder="NIS (boleh kosong)">
+   <input id="studentClass" placeholder="Kelas, contoh 4A">
+   <button onclick="addStudent()">Simpan Siswa</button>
+   <div id="studentMessage" class="message hidden"></div>
+  </div>
+  <div class="card">
+   <h3>Daftar Siswa</h3>
+   <input id="studentSearch" placeholder="Cari nama / kelas..." oninput="renderStudents()">
+   <div class="table-wrap">
+    <table>
+     <thead><tr><th>No.</th><th>Nama</th><th>NIS</th><th>Kelas</th><th>Aksi</th></tr></thead>
+     <tbody id="studentRows"></tbody>
+    </table>
+   </div>
+  </div>
+ </section>
+
+ <section id="qr" class="page">
+  <div class="card">
+   <h3>QR Code Siswa</h3>
+   <p class="muted">QR dibuat khusus untuk sekolah dan siswa yang terdaftar.</p>
+   <button onclick="renderQR()">Tampilkan QR Siswa</button>
+   <button class="secondary" onclick="downloadQRs()">Unduh QR satu per satu</button>
+   <div id="qrList" class="qrlist" style="margin-top:15px"></div>
+  </div>
+ </section>
+
+ <section id="scan" class="page">
+  <div class="card">
+   <h3>Scan QR Absensi</h3>
+   <input type="date" id="scanDate">
+   <div id="reader"></div>
+   <button onclick="startScanner()">Aktifkan Kamera</button>
+   <button class="secondary" onclick="stopScanner()">Matikan Kamera</button>
+   <div class="message" id="scanMessage">Arahkan kamera ke QR siswa.</div>
+   <hr>
+   <h3>Absensi Manual</h3>
+   <select id="manualStudent"></select>
+   <select id="manualStatus">
+    <option>Hadir</option><option>Izin</option><option>Sakit</option><option>Alpa</option>
+   </select>
+   <button onclick="manualAttendance()">Simpan Absensi</button>
+  </div>
+ </section>
+
+ <section id="report" class="page">
+  <div class="card">
+   <h3>Rekap Absensi</h3>
+   <input type="date" id="reportDate">
+   <select id="reportClass"><option value="">Semua Kelas</option></select>
+   <button onclick="loadReport()">Tampilkan Rekap</button>
+   <button class="secondary" onclick="exportCSV()">Ekspor CSV</button>
+   <p id="reportSummary" class="muted"></p>
+   <div class="table-wrap">
+    <table>
+     <thead><tr><th>No.</th><th>Nama</th><th>Kelas</th><th>Status</th><th>Waktu</th></tr></thead>
+     <tbody id="reportRows"></tbody>
+    </table>
+   </div>
+  </div>
+ </section>
+</section>
+
+<div id="globalMessage" class="message hidden"></div>
+</main>
+
+<script>
+/* =========================================
+   KONFIGURASI SUPABASE
+   GANTI ANON KEY DENGAN KEY PROYEK BAPAK
+========================================= */
+
+const SUPABASE_URL = "https://bsepwibzsvnpwpiojega.supabase.co";
+const SUPABASE_ANON_KEY = "ISI_ANON_KEY_SUPABASE";
+
+const db = window.supabase.createClient(
+ SUPABASE_URL,
+ SUPABASE_ANON_KEY
+);
+
+let currentUser = null;
+let currentSchool = null;
+let currentMember = null;
+let students = [];
+let scanner = null;
+let lastQR = "";
+let lastQRTime = 0;
+
+function today(){
+ const d=new Date();
+ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+
+function msg(id,text,error=false){
+ const el=document.getElementById(id);
+ el.textContent=text;
+ el.classList.remove("hidden");
+ el.classList.toggle("error",error);
+}
+
+function safe(text){
+ return String(text??"").replace(/[&<>"']/g,c=>({
+  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
+}
+
+async function login(){
+ const email=document.getElementById("email").value.trim();
+ const password=document.getElementById("password").value;
+ const {data,error}=await db.auth.signInWithPassword({email,password});
+ if(error){msg("authMessage",error.message,true);return;}
+ currentUser=data.user;
+ await checkMembership();
+}
+
+async function register(){
+ const email=document.getElementById("email").value.trim();
+ const password=document.getElementById("password").value;
+ if(password.length<6){msg("authMessage","Password minimal 6 karakter.",true);return;}
+ const {data,error}=await db.auth.signUp({email,password});
+ if(error){msg("authMessage",error.message,true);return;}
+ if(data.session){
+  currentUser=data.user;
+  await checkMembership();
+ }else{
+  msg("authMessage","Pendaftaran berhasil. Periksa email untuk verifikasi, lalu login.");
+ }
+}
+
+async function checkMembership(){
+ const {data:{user}}=await db.auth.getUser();
+ if(!user){showAuth();return;}
+ currentUser=user;
+
+ const {data,error}=await db
+  .from("school_members")
+  .select("id,school_id,nama_guru,role")
+  .eq("user_id",user.id);
+
+ if(error){msg("globalMessage","Gagal membaca keanggotaan: "+error.message,true);return;}
+
+ document.getElementById("authScreen").classList.add("hidden");
+ document.getElementById("appScreen").classList.add("hidden");
+ document.getElementById("schoolScreen").classList.add("hidden");
+
+ if(!data || data.length===0){
+  document.getElementById("schoolScreen").classList.remove("hidden");
+  return;
+ }
+
+ if(data.length===1){
+  await openSchool(data[0]);
+  return;
+ }
+
+ showSchoolChooser(data);
+}
+
+async function showSchoolChooser(members){
+ const screen=document.getElementById("schoolScreen");
+ screen.classList.remove("hidden");
+ const box=document.createElement("div");
+ box.className="card";
+ box.innerHTML="<h2>Pilih Sekolah</h2><div id='schoolChoices'></div>";
+ screen.prepend(box);
+ const choices=box.querySelector("#schoolChoices");
+
+ for(const member of members){
+  const {data:school}=await db.from("schools")
+   .select("id,npsn,nama_sekolah")
+   .eq("id",member.school_id).single();
+
+  if(!school)continue;
+  const button=document.createElement("button");
+  button.style.margin="5px";
+  button.textContent=school.nama_sekolah+" ("+school.npsn+")";
+  button.onclick=()=>openSchool(member);
+  choices.appendChild(button);
+ }
+}
+
+async function openSchool(member){
+ const {data:school,error}=await db.from("schools")
+  .select("id,npsn,nama_sekolah")
+  .eq("id",member.school_id).single();
+
+ if(error || !school){
+  msg("globalMessage","Sekolah tidak ditemukan: "+(error?.message||""),true);
+  return;
+ }
+
+ currentSchool=school;
+ currentMember=member;
+
+ document.getElementById("schoolScreen").classList.add("hidden");
+ document.getElementById("appScreen").classList.remove("hidden");
+ document.getElementById("schoolName").textContent=school.nama_sekolah;
+ document.getElementById("schoolNpsn").textContent=school.npsn;
+ document.getElementById("teacherName").textContent=member.nama_guru;
+ document.getElementById("teacherRole").textContent=member.role;
+ document.getElementById("schoolHeader").textContent=school.nama_sekolah;
+ document.getElementById("headerUser").textContent=member.nama_guru;
+
+ ["dashDate","scanDate","reportDate"].forEach(id=>{
+  document.getElementById(id).value=today();
+ });
+
+ await loadStudents();
+ await loadDashboard();
+}
+
+async function createSchool(){
+ const npsn=document.getElementById("newNpsn").value.trim();
+ const name=document.getElementById("newSchoolName").value.trim();
+ const teacher=document.getElementById("newTeacherName").value.trim();
+ const code=document.getElementById("newInviteCode").value.trim();
+
+ if(!npsn||!name||!teacher||code.length<6){
+  msg("schoolMessage","Lengkapi NPSN, nama sekolah, nama admin, dan kode undangan minimal 6 karakter.",true);
+  return;
+ }
+
+ const {data,error}=await db.rpc("create_school",{
+  p_npsn:npsn,
+  p_nama_sekolah:name,
+  p_nama_guru:teacher,
+  p_kode_undangan:code
+ });
+
+ if(error){msg("schoolMessage",error.message,true);return;}
+
+ const {data:member}=await db.from("school_members")
+  .select("id,school_id,nama_guru,role")
+  .eq("school_id",data)
+  .eq("user_id",currentUser.id)
+  .single();
+
+ await openSchool(member);
+}
+
+async function joinSchool(){
+ const npsn=document.getElementById("joinNpsn").value.trim();
+ const code=document.getElementById("joinCode").value.trim();
+ const teacher=document.getElementById("joinTeacherName").value.trim();
+
+ if(!npsn||!code||!teacher){
+  msg("schoolMessage","Lengkapi semua data untuk bergabung.",true);
+  return;
+ }
+
+ const {data,error}=await db.rpc("join_school",{
+  p_npsn:npsn,
+  p_kode_undangan:code,
+  p_nama_guru:teacher
+ });
+
+ if(error){msg("schoolMessage",error.message,true);return;}
+
+ const {data:member}=await db.from("school_members")
+  .select("id,school_id,nama_guru,role")
+  .eq("school_id",data)
+  .eq("user_id",currentUser.id)
+  .single();
+
+ await openSchool(member);
+}
+
+async function loadStudents(){
+ const {data,error}=await db.from("school_students")
+  .select("id,nama,nis,kelas")
+  .eq("school_id",currentSchool.id)
+  .order("kelas")
+  .order("nama");
+
+ if(error){msg("globalMessage","Gagal mengambil data siswa: "+error.message,true);return;}
+ students=data||[];
+ renderStudents();
+ fillStudentOptions();
+}
+
+async function addStudent(){
+ const nama=document.getElementById("studentName").value.trim();
+ const nis=document.getElementById("studentNis").value.trim();
+ const kelas=document.getElementById("studentClass").value.trim().toUpperCase();
+
+ if(!nama||!kelas){msg("studentMessage","Nama dan kelas wajib diisi.",true);return;}
+
+ const {error}=await db.from("school_students").insert({
+  school_id:currentSchool.id,
+  nama,nis:nis||null,kelas
+ });
+
+ if(error){msg("studentMessage",error.message,true);return;}
+
+ document.getElementById("studentName").value="";
+ document.getElementById("studentNis").value="";
+ document.getElementById("studentClass").value="";
+ msg("studentMessage","Siswa berhasil ditambahkan.");
+ await loadStudents();
+ await loadDashboard();
+}
+
+function renderStudents(){
+ const q=(document.getElementById("studentSearch").value||"").toLowerCase();
+ const list=students.filter(s=>
+  s.nama.toLowerCase().includes(q)||
+  (s.kelas||"").toLowerCase().includes(q)||
+  (s.nis||"").toLowerCase().includes(q)
+ );
+
+ document.getElementById("studentRows").innerHTML=list.map((s,i)=>`
+  <tr>
+   <td>${i+1}</td><td>${safe(s.nama)}</td>
+   <td>${safe(s.nis||"-")}</td><td>${safe(s.kelas)}</td>
+   <td><button class="red" onclick="deleteStudent('${s.id}')">Hapus</button></td>
+  </tr>
+ `).join("");
+}
+
+async function deleteStudent(id){
+ if(!confirm("Hapus siswa ini? Data absensinya juga akan terhapus."))return;
+ const {error}=await db.from("school_students")
+  .delete().eq("id",id).eq("school_id",currentSchool.id);
+ if(error){msg("globalMessage",error.message,true);return;}
+ await loadStudents();
+ await loadDashboard();
+}
+
+function fillStudentOptions(){
+ const select=document.getElementById("manualStudent");
+ select.innerHTML="";
+ students.forEach(s=>{
+  select.add(new Option(`${s.nama} — ${s.kelas}`,s.id));
+ });
+
+ const classes=[...new Set(students.map(s=>s.kelas))].sort();
+ const classSelect=document.getElementById("reportClass");
+ classSelect.innerHTML='<option value="">Semua Kelas</option>';
+ classes.forEach(c=>classSelect.add(new Option(c,c)));
+}
+
+async function renderQR(){
+ const box=document.getElementById("qrList");
+ box.innerHTML="";
+ students.forEach(s=>{
+  const payload=`ABSENSI:${currentSchool.id}:${s.id}`;
+  const item=document.createElement("div");
+  item.className="qritem";
+  const qr=document.createElement("div");
+  const name=document.createElement("b");
+  name.textContent=s.nama;
+  const detail=document.createElement("p");
+  detail.className="muted";
+  detail.textContent=`${s.kelas} · ${s.nis||"Tanpa NIS"}`;
+  const button=document.createElement("button");
+  button.textContent="Unduh QR";
+  button.onclick=()=>downloadOneQR(s.id);
+  item.append(qr,name,detail,button);
+  box.appendChild(item);
+  new QRCode(qr,{text:payload,width:130,height:130});
+  item.dataset.studentId=s.id;
+ });
+}
+
+function downloadOneQR(id){
+ const item=[...document.querySelectorAll(".qritem")]
+  .find(x=>x.dataset.studentId===id);
+ if(!item)return;
+ const img=item.querySelector("img");
+ const canvas=item.querySelector("canvas");
+ const url=img?.src||canvas?.toDataURL("image/png");
+ if(!url)return;
+ const a=document.createElement("a");
+ a.href=url;a.download="QR-"+id+".png";a.click();
+}
+
+function downloadQRs(){
+ if(!students.length){alert("Belum ada siswa.");return;}
+ alert("Tekan tombol Unduh QR pada masing-masing kartu siswa.");
+ renderQR();
+}
+
+async function recordAttendance(studentId,status="Hadir"){
+ const student=students.find(s=>s.id===studentId);
+ if(!student){msg("scanMessage","Siswa tidak ditemukan.",true);return;}
+
+ const date=document.getElementById("scanDate").value||today();
+ const {error}=await db.from("school_attendance").upsert({
+  school_id:currentSchool.id,
+  student_id:studentId,
+  user_id:currentUser.id,
+  tanggal:date,
+  status:status
+ },{onConflict:"student_id,tanggal"});
+
+ if(error){msg("scanMessage","Gagal menyimpan absensi: "+error.message,true);return;}
+
+ msg("scanMessage",`${student.nama} (${student.kelas}) berhasil dicatat: ${status}.`);
+ await loadDashboard();
+}
+
+async function processQR(text){
+ const parts=String(text).split(":");
+ if(parts.length!==3||parts[0]!=="ABSENSI"){
+  msg("scanMessage","QR tidak dikenali.",true);return;
+ }
+ if(parts[1]!==currentSchool.id){
+  msg("scanMessage","QR ini berasal dari sekolah lain.",true);return;
+ }
+ await recordAttendance(parts[2],"Hadir");
+}
+
+async function startScanner(){
+ if(!window.Html5Qrcode){msg("scanMessage","Library pemindai tidak tersedia.",true);return;}
+ try{
+  if(!scanner)scanner=new Html5Qrcode("reader");
+  const cameras=await Html5Qrcode.getCameras();
+  if(!cameras.length)throw new Error("Kamera tidak ditemukan.");
+
+  await scanner.start(cameras[0].id,{fps:10,qrbox:230},
+   async decoded=>{
+    const now=Date.now();
+    if(decoded===lastQR&&now-lastQRTime<2500)return;
+    lastQR=decoded;lastQRTime=now;
+    await processQR(decoded);
+   },()=>{});
+  msg("scanMessage","Kamera aktif. Arahkan ke QR siswa.");
+ }catch(e){
+  msg("scanMessage","Gagal membuka kamera: "+e.message,true);
+ }
+}
+
+async function stopScanner(){
+ if(scanner){
+  try{if(scanner.isScanning)await scanner.stop();}catch(e){}
+ }
+}
+
+async function manualAttendance(){
+ const id=document.getElementById("manualStudent").value;
+ const status=document.getElementById("manualStatus").value;
+ if(!id){msg("scanMessage","Belum ada siswa yang dipilih.",true);return;}
+ await recordAttendance(id,status);
+}
+
+async function loadDashboard(){
+ if(!currentSchool)return;
+ const date=document.getElementById("dashDate").value||today();
+
+ const {data,error}=await db.from("school_attendance")
+  .select("student_id,status")
+  .eq("school_id",currentSchool.id)
+  .eq("tanggal",date);
+
+ if(error){msg("globalMessage",error.message,true);return;}
+
+ const counts={Hadir:0,Izin:0,Sakit:0,Alpa:0};
+ (data||[]).forEach(x=>{counts[x.status]=(counts[x.status]||0)+1;});
+
+ const recorded=(data||[]).length;
+ document.getElementById("dTotal").textContent=students.length;
+ document.getElementById("dHadir").textContent=counts.Hadir;
+ document.getElementById("dOther").textContent=counts.Izin+counts.Sakit;
+ document.getElementById("dBelum").textContent=Math.max(0,students.length-recorded);
+}
+
+async function loadReport(){
+ const date=document.getElementById("reportDate").value||today();
+ const kelas=document.getElementById("reportClass").value;
+
+ let query=db.from("school_attendance")
+  .select("student_id,status,waktu,school_students(nama,kelas)")
+  .eq("school_id",currentSchool.id)
+  .eq("tanggal",date);
+
+ const {data,error}=await query;
+ if(error){msg("globalMessage","Gagal membaca rekap: "+error.message,true);return;}
+
+ const rows=(data||[]).filter(x=>!kelas||x.school_students?.kelas===kelas);
+ document.getElementById("reportSummary").textContent=
+  `Tanggal ${date} · Jumlah tercatat: ${rows.length}`;
+
+ document.getElementById("reportRows").innerHTML=rows.map((x,i)=>`
+  <tr>
+   <td>${i+1}</td>
+   <td>${safe(x.school_students?.nama||"-")}</td>
+   <td>${safe(x.school_students?.kelas||"-")}</td>
+   <td>${safe(x.status)}</td>
+   <td>${new Date(x.waktu).toLocaleTimeString("id-ID")}</td>
+  </tr>
+ `).join("");
+}
+
+async function exportCSV(){
+ await loadReport();
+ const date=document.getElementById("reportDate").value||today();
+ const rows=[["Nama","Kelas","Status","Waktu"]];
+ const trs=document.querySelectorAll("#reportRows tr");
+ trs.forEach(tr=>{
+  rows.push([...tr.querySelectorAll("td")].slice(1).map(td=>td.textContent));
+ });
+ const csv="\uFEFF"+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\n");
+ const blob=new Blob([csv],{type:"text/csv;charset=utf-8"});
+ const a=document.createElement("a");
+ a.href=URL.createObjectURL(blob);
+ a.download="Rekap-"+currentSchool.npsn+"-"+date+".csv";
+ a.click();
+ URL.revokeObjectURL(a.href);
+}
+
+function showPage(id,button){
+ document.querySelectorAll(".page").forEach(x=>x.classList.remove("active"));
+ document.querySelectorAll("nav button").forEach(x=>x.classList.remove("active"));
+ document.getElementById(id).classList.add("active");
+ if(button)button.classList.add("active");
+ if(id==="qr")renderQR();
+ if(id==="dashboard")loadDashboard();
+ if(id==="report")loadReport();
+}
+
+async function switchSchool(){
+ await stopScanner();
+ document.getElementById("appScreen").classList.add("hidden");
+ await checkMembership();
+}
+
+function showAuth(){
+ document.getElementById("authScreen").classList.remove("hidden");
+ document.getElementById("schoolScreen").classList.add("hidden");
+ document.getElementById("appScreen").classList.add("hidden");
+}
+
+async function logout(){
+ await stopScanner();
+ await db.auth.signOut();
+ currentUser=null;
+ currentSchool=null;
+ currentMember=null;
+ showAuth();
+}
+
+db.auth.getSession().then(async({data})=>{
+ if(data.session){
+  currentUser=data.session.user;
+  await checkMembership();
+ }else{
+  showAuth();
+ }
+});
+</script>
+</body>
+</html>
